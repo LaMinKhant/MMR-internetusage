@@ -1,0 +1,122 @@
+version: "3.8"
+
+# ============================================================
+#  World Bank Myanmar Internet – Data Pipeline
+#  Services: PostgreSQL (DW) · Airflow · pgAdmin
+# ============================================================
+
+x-airflow-common: &airflow-common
+  image: apache/airflow:2.9.1
+  platform: linux/arm64        # M4 Apple Silicon
+  env_file: .env
+  environment:
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_DB_USER}:${AIRFLOW_DB_PASS}@postgres-meta:5432/${AIRFLOW_DB_NAME}
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "true"
+    _PIP_ADDITIONAL_REQUIREMENTS: "requests psycopg2-binary"
+  volumes:
+    - ./airflow/dags:/opt/airflow/dags
+    - ./airflow/logs:/opt/airflow/logs
+  depends_on:
+    postgres-meta:
+      condition: service_healthy
+  networks:
+    - pipeline_net
+
+services:
+
+  # ── 1. Airflow Metadata DB ────────────────────────────────
+  postgres-meta:
+    image: postgres:15-alpine
+    platform: linux/arm64
+    container_name: postgres_meta
+    env_file: .env
+    environment:
+      POSTGRES_USER: ${AIRFLOW_DB_USER}
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASS}
+      POSTGRES_DB: ${AIRFLOW_DB_NAME}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${AIRFLOW_DB_USER}"]
+      interval: 5s
+      retries: 5
+    volumes:
+      - pgmeta_data:/var/lib/postgresql/data
+    networks:
+      - pipeline_net
+
+  # ── 2. Data Warehouse ─────────────────────────────────────
+  postgres-dw:
+    image: postgres:15-alpine
+    platform: linux/arm64
+    container_name: postgres_dw
+    env_file: .env
+    environment:
+      POSTGRES_USER: ${DW_USER}
+      POSTGRES_PASSWORD: ${DW_PASS}
+      POSTGRES_DB: ${DW_NAME}
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${DW_USER}", "-d", "${DW_NAME}"]
+      interval: 5s
+      retries: 5
+    volumes:
+      - pgdw_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d
+    networks:
+      - pipeline_net
+
+  # ── 3. Airflow Init ───────────────────────────────────────
+  airflow-init:
+    <<: *airflow-common
+    container_name: airflow_init
+    entrypoint: bash -c "airflow db migrate && airflow users create --username $${AIRFLOW_USER} --password $${AIRFLOW_PASS} --firstname Admin --lastname User --role Admin --email admin@local.com"
+    restart: "no"
+
+  # ── 4. Airflow Webserver ──────────────────────────────────
+  airflow-webserver:
+    <<: *airflow-common
+    container_name: airflow_webserver
+    command: webserver
+    ports:
+      - "8080:8080"
+    restart: always
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
+  # ── 5. Airflow Scheduler ──────────────────────────────────
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: airflow_scheduler
+    command: scheduler
+    restart: always
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
+  # ── 6. pgAdmin ────────────────────────────────────────────
+  pgadmin:
+    image: dpage/pgadmin4:8
+    platform: linux/arm64
+    container_name: pgadmin
+    env_file: .env
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASS}
+    ports:
+      - "5050:80"
+    depends_on:
+      - postgres-dw
+    networks:
+      - pipeline_net
+
+volumes:
+  pgmeta_data:
+  pgdw_data:
+
+networks:
+  pipeline_net:
+    driver: bridge
