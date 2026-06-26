@@ -1,6 +1,6 @@
 # 🌐 Myanmar Internet Usage – Data Pipeline
 
-A production-style **ETL data pipeline** that extracts Myanmar internet usage data from the **World Bank API**, transforms it through a three-layer architecture, and loads it into **PostgreSQL** — orchestrated by **Apache Airflow** and containerized with **Docker**.
+**ETL data pipeline** that extracts Myanmar internet usage data from the **World Bank API**, transforms it through a three-layer architecture, and loads it into **PostgreSQL** — orchestrated by **Apache Airflow** and containerized with **Docker**.
 
 ---
 
