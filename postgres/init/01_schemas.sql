@@ -56,7 +56,7 @@ FROM mart.myanmar_internet_trends
 WHERE internet_users_pct IS NOT NULL
 ORDER BY year;
 
--- View 2: YoY Max (အမြန်ဆုံးတိုးတဲ့နှစ်)
+-- View 2: YoY Max 
 CREATE OR REPLACE VIEW mart.v_fastest_Internet_usage AS
 WITH yoy AS (
     SELECT
@@ -72,7 +72,7 @@ FROM yoy
 ORDER BY yoy_change DESC
 LIMIT 1;
 
---Internet users 10% and 30 % ကျော်တဲ့နှစ် ဘယ်နှစ်?
+--Internet users over 10% and 30 % in year
 CREATE OR REPLACE VIEW mart.v_MMR_Internet_users_exceeded AS
 SELECT
     year,
